@@ -1,0 +1,64 @@
+import uuid
+from typing import Protocol
+
+import boto3
+import structlog
+
+from app.core.config import get_settings
+from app.modules.users.models import ModerationStatus
+from app.workers.celery_app import celery_app
+from app.workers.db import SyncSession
+
+# Every model must be registered before the ORM is used in the worker.
+from app.db import models  # noqa: F401  # isort: skip
+from app.modules.collection.models import ItemPhoto  # isort: skip
+
+log = structlog.get_logger(__name__)
+
+
+class ModerationProvider(Protocol):
+    def check(self, key: str) -> ModerationStatus: ...
+
+
+class AutoApprove:
+    """Dev stand-in. Production plugs in a real image-moderation API (e.g. AWS
+    Rekognition DetectModerationLabels) and sends flagged photos to the human
+    moderation queue (ARCHITECTURE.md §6.4)."""
+
+    def check(self, key: str) -> ModerationStatus:
+        return ModerationStatus.approved
+
+
+def get_moderation_provider() -> ModerationProvider:
+    return AutoApprove()
+
+
+@celery_app.task(
+    name="photos.moderate", autoretry_for=(Exception,), retry_backoff=True, max_retries=5
+)
+def moderate_photo(photo_id: str) -> str | None:
+    with SyncSession() as session:
+        photo = session.get(ItemPhoto, uuid.UUID(photo_id))
+        if photo is None or photo.moderation_status != ModerationStatus.pending:
+            return None  # deleted or already decided
+        photo.moderation_status = get_moderation_provider().check(photo.s3_key)
+        session.commit()
+        log.info("photo_moderated", photo_id=photo_id, status=photo.moderation_status)
+        return photo.moderation_status.value
+
+
+@celery_app.task(name="storage.delete_objects", autoretry_for=(Exception,), retry_backoff=True)
+def delete_objects(keys: list[str]) -> None:
+    s = get_settings()
+    client = boto3.client(
+        "s3",
+        endpoint_url=s.s3_endpoint_url,
+        region_name=s.s3_region,
+        aws_access_key_id=s.s3_access_key_id,
+        aws_secret_access_key=s.s3_secret_access_key,
+    )
+    for start in range(0, len(keys), 1000):  # S3's per-request limit
+        batch = keys[start : start + 1000]
+        client.delete_objects(
+            Bucket=s.s3_bucket, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True}
+        )

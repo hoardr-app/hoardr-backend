@@ -1,0 +1,22 @@
+"""The API's only entry point into Celery. Called after the request's transaction
+commits, so workers never see rows that don't exist yet. Tests replace these."""
+
+import uuid
+
+from app.core.config import get_settings
+
+
+def moderate_photo_later(photo_id: uuid.UUID) -> None:
+    from app.workers.tasks.photos import moderate_photo
+
+    moderate_photo.apply_async(
+        args=(str(photo_id),), countdown=get_settings().moderation_dev_delay_seconds
+    )
+
+
+def delete_objects_later(keys: list[str]) -> None:
+    if not keys:
+        return
+    from app.workers.tasks.photos import delete_objects
+
+    delete_objects.delay(keys)

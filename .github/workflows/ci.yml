@@ -1,0 +1,37 @@
+name: backend-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env: { POSTGRES_USER: hoardr, POSTGRES_PASSWORD: hoardr, POSTGRES_DB: hoardr }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hoardr" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgresql+asyncpg://hoardr:hoardr@localhost:5432/hoardr
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.6" }
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run mypy app scripts
+      # Migrations are the only way the schema changes; `check` catches models that
+      # drifted from them.
+      - run: uv run alembic upgrade head && uv run alembic check
+      # The contract lives in the app repo; point HOARDR_CONTRACT_PATH at a checkout
+      # of it to run the contract test in CI (it's skipped when the file is absent).
+      - run: uv run pytest

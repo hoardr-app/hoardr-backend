@@ -125,6 +125,7 @@ class FakeProvider:
 class Dispatched:
     moderated: list[uuid.UUID] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
+    post_photos: list[uuid.UUID] = field(default_factory=list)
     avatars: list[tuple[uuid.UUID, str]] = field(default_factory=list)
 
 
@@ -145,7 +146,11 @@ def dispatched(monkeypatch: pytest.MonkeyPatch) -> Dispatched:
 
     monkeypatch.setattr(collection_router, "moderate_photo_later", d.moderated.append)
     monkeypatch.setattr(collection_router, "delete_objects_later", d.deleted.extend)
+    import app.modules.social.router as social_router
     import app.modules.users.router as users_router
+
+    monkeypatch.setattr(social_router, "moderate_post_photo_later", d.post_photos.append)
+    monkeypatch.setattr(social_router, "delete_objects_later", d.deleted.extend)
 
     monkeypatch.setattr(
         users_router, "moderate_avatar_later", lambda uid, key: d.avatars.append((uid, key))

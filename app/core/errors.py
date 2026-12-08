@@ -42,8 +42,8 @@ def invalid(message: str, details: dict[str, Any] | None = None) -> AppError:
     return AppError("invalid_request", message, status.HTTP_400_BAD_REQUEST, details)
 
 
-def conflict(code: str, message: str) -> AppError:
-    return AppError(code, message, status.HTTP_409_CONFLICT)
+def conflict(code: str, message: str, details: dict[str, Any] | None = None) -> AppError:
+    return AppError(code, message, status.HTTP_409_CONFLICT, details)
 
 
 def unauthorized(

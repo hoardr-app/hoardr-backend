@@ -65,14 +65,24 @@ def apply_keyset[S: Select[Any]](
     params: PageParams,
     created_at_col: InstrumentedAttribute[datetime],
     id_col: InstrumentedAttribute[uuid.UUID],
+    *,
+    oldest_first: bool = False,
 ) -> S:
-    """Orders newest-first and fetches one extra row to know if there's a next page."""
+    """Orders (newest first by default) and fetches one extra row to know if there's a next page."""
     if params.cursor:
         c = params.cursor
-        stmt = stmt.where(
-            or_(created_at_col < c.created_at, and_(created_at_col == c.created_at, id_col < c.id))
+        before, after = (
+            (created_at_col > c.created_at, id_col > c.id)
+            if oldest_first
+            else (created_at_col < c.created_at, id_col < c.id)
         )
-    return stmt.order_by(created_at_col.desc(), id_col.desc()).limit(params.limit + 1)
+        stmt = stmt.where(or_(before, and_(created_at_col == c.created_at, after)))
+    order = (
+        (created_at_col.asc(), id_col.asc())
+        if oldest_first
+        else (created_at_col.desc(), id_col.desc())
+    )
+    return stmt.order_by(*order).limit(params.limit + 1)
 
 
 def split_page[R: _Keyed](rows: Sequence[R], params: PageParams) -> tuple[list[R], str | None]:

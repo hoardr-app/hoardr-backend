@@ -10,8 +10,8 @@ async def test_health() -> None:
 
 
 async def test_stub_is_501_with_error_envelope(client: AsyncClient, alice: Account) -> None:
-    assert_error(await client.get("/feed", headers=alice.headers), 501, "not_implemented")
-    assert_error(await client.get("/feed"), 401, "unauthorized")
+    assert_error(await client.get("/notifications", headers=alice.headers), 501, "not_implemented")
+    assert_error(await client.get("/notifications"), 401, "unauthorized")
 
 
 async def test_unknown_route_uses_error_envelope(client: AsyncClient) -> None:

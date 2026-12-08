@@ -10,19 +10,25 @@ from app.modules.collection.models import (
     TagCategory,
     TagValue,
 )
+from app.modules.social.models import Comment, Post, PostReaction
 from app.modules.users.models import Follow, User
+from app.modules.wishlist.models import WishlistEntry
 
 __all__ = [
     "CatalogBarcode",
     "CatalogItem",
     "Collection",
+    "Comment",
     "Follow",
     "Item",
     "ItemPhoto",
     "ItemTag",
+    "Post",
+    "PostReaction",
     "RefreshToken",
     "TagCategory",
     "TagValue",
     "User",
     "UserIdentity",
+    "WishlistEntry",
 ]

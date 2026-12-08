@@ -11,8 +11,6 @@ router = APIRouter(tags=["trades"])
 add_stubs(
     router,
     [
-        ("GET", "/me/tradeable-items", "listMyTradeableItems"),
-        ("GET", "/users/{userId}/tradeable-items", "listUserTradeableItems"),
         ("GET", "/users/{userId}/trades", "listUserTradeHistory"),
         ("GET", "/trades", "listTrades"),
         ("POST", "/trades", "proposeTrade"),

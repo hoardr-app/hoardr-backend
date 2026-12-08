@@ -1,7 +1,7 @@
 """Profiles, follows, user search and avatars.
 
 Profiles are readable by any signed-in user. Fields owned by modules that aren't
-built yet are neutral until those land: post count (social), rating and completed
+built yet are neutral until those land: rating and completed
 trade counts (trades), `is_blocked` (trust_safety). Blocking also adds the 404
 rule from the contract (a user who blocked you is invisible to you) in `get_user`.
 """
@@ -19,6 +19,7 @@ from app.core.storage import Storage
 from app.modules.collection import schemas as collection_schemas
 from app.modules.collection import service as collection_svc
 from app.modules.collection.models import Collection, CollectionVisibility
+from app.modules.social.models import Post
 from app.modules.users import schemas
 from app.modules.users.models import Follow, ModerationStatus, User
 
@@ -51,13 +52,16 @@ async def profile_out(
         .where(Follow.follower_id == target.id)
         .scalar_subquery()
     )
+    posts = (
+        select(func.count()).select_from(Post).where(Post.author_id == target.id).scalar_subquery()
+    )
     viewer_follows = (
         select(Follow.id)
         .where(Follow.follower_id == viewer.id, Follow.followee_id == target.id)
         .exists()
     )
-    follower_count, following_count, is_following = (
-        await session.execute(select(followers, following, viewer_follows))
+    follower_count, following_count, post_count, is_following = (
+        await session.execute(select(followers, following, posts, viewer_follows))
     ).one()
     return schemas.UserProfile(
         id=target.id,
@@ -66,7 +70,7 @@ async def profile_out(
         bio=target.bio,
         follower_count=follower_count,
         following_count=following_count,
-        post_count=0,  # social module
+        post_count=post_count,
         is_following=bool(is_following) and target.id != viewer.id,
         is_me=target.id == viewer.id,
         is_blocked=False,  # trust_safety module

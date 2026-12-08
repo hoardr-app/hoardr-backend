@@ -12,6 +12,7 @@ from app.workers.db import SyncSession
 # Every model must be registered before the ORM is used in the worker.
 from app.db import models  # noqa: F401  # isort: skip
 from app.modules.collection.models import ItemPhoto  # isort: skip
+from app.modules.social.models import Post  # isort: skip
 
 log = structlog.get_logger(__name__)
 
@@ -64,6 +65,27 @@ def moderate_avatar(user_id: str, key: str) -> str | None:
         session.commit()
         log.info("avatar_moderated", user_id=user_id, status=user.avatar_moderation_status)
         return user.avatar_moderation_status.value
+
+
+@celery_app.task(
+    name="photos.moderate_post_photo",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=5,
+)
+def moderate_post_photo(post_id: str) -> str | None:
+    with SyncSession() as session:
+        post = session.get(Post, uuid.UUID(post_id))
+        if (
+            post is None
+            or post.photo_key is None
+            or post.photo_moderation_status != ModerationStatus.pending
+        ):
+            return None
+        post.photo_moderation_status = get_moderation_provider().check(post.photo_key)
+        session.commit()
+        log.info("post_photo_moderated", post_id=post_id, status=post.photo_moderation_status)
+        return post.photo_moderation_status.value
 
 
 @celery_app.task(name="storage.delete_objects", autoretry_for=(Exception,), retry_backoff=True)

@@ -19,6 +19,8 @@ from app.core.storage import Storage
 from app.modules.collection import schemas as collection_schemas
 from app.modules.collection import service as collection_svc
 from app.modules.collection.models import Collection, CollectionVisibility
+from app.modules.notifications import service as notifications
+from app.modules.notifications.models import Notification, NotificationType
 from app.modules.social.models import Post
 from app.modules.users import schemas
 from app.modules.users.models import Follow, ModerationStatus, User
@@ -101,19 +103,36 @@ async def list_public_collections(
 # ---- follows ----
 
 
-async def follow(session: AsyncSession, viewer: User, target: User) -> None:
+async def follow(session: AsyncSession, viewer: User, target: User) -> Notification | None:
+    """Idempotent. Returns the new-follower notification the first time only."""
     if target.id == viewer.id:
         raise invalid("You can't follow yourself", {"userId": "self"})
-    await session.execute(
+    created = await session.scalar(
         pg_insert(Follow)
         .values(follower_id=viewer.id, followee_id=target.id)
         .on_conflict_do_nothing(index_elements=["follower_id", "followee_id"])
+        .returning(Follow.id)
+    )
+    if created is None:
+        return None
+    return await notifications.notify(
+        session,
+        target.id,
+        viewer.id,
+        NotificationType.new_follower,
+        link=f"hoardr://users/{viewer.id}",
     )
 
 
 async def unfollow(session: AsyncSession, viewer: User, target: User) -> None:
     await session.execute(
         delete(Follow).where(Follow.follower_id == viewer.id, Follow.followee_id == target.id)
+    )
+    await notifications.withdraw(
+        session,
+        Notification.type == NotificationType.new_follower,
+        Notification.actor_id == viewer.id,
+        Notification.user_id == target.id,
     )
 
 

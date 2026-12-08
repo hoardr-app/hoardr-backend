@@ -71,3 +71,16 @@ def test_upcitemdb_normalization() -> None:
     assert result.name == "Funko Pop! Grogu" and result.image_url == "https://i/1.jpg"
     assert str(result.estimated_value) == "9.99" and result.metadata == {"brand": "Funko"}
     assert result.barcodes == ("0889698",)
+
+
+def test_push_text_and_excerpt() -> None:
+    from app.modules.notifications.models import Notification, NotificationType
+    from app.modules.notifications.service import excerpt
+    from app.modules.social.models import ReactionType
+    from app.workers.tasks.push import push_text
+
+    assert excerpt("short") == "short" and excerpt("y" * 101) == "y" * 99 + "…"
+    n = Notification(type=NotificationType.post_reaction, reaction=ReactionType.fire)
+    assert push_text(n, "Bob") == ("Bob", "reacted 🔥 to your post")
+    n = Notification(type=NotificationType.trade_rated, rating=4, preview="great")
+    assert push_text(n, "Bob") == ("Bob rated your trade ★★★★", "great")

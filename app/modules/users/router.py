@@ -13,7 +13,7 @@ from app.modules.collection.schemas import (
 from app.modules.users import schemas
 from app.modules.users import service as svc
 from app.modules.users.schemas import UpdateMeRequest, User
-from app.workers.dispatch import delete_objects_later, moderate_avatar_later
+from app.workers.dispatch import delete_objects_later, moderate_avatar_later, push_later
 
 router = APIRouter(tags=["users"])
 
@@ -113,8 +113,10 @@ async def follow_user(
     userId: str, user: CurrentUser, session: DbSession, storage: StorageDep
 ) -> schemas.UserProfile:
     target = await svc.get_user(session, userId, user)
-    await svc.follow(session, user, target)
+    notification = await svc.follow(session, user, target)
     await session.commit()
+    if notification:
+        push_later(notification.id)
     return await svc.profile_out(session, target, user, storage)
 
 

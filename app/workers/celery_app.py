@@ -11,7 +11,7 @@ celery_app = Celery(
     "hoardr",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks.photos", "app.workers.tasks.catalog"],
+    include=["app.workers.tasks.photos", "app.workers.tasks.catalog", "app.workers.tasks.push"],
 )
 celery_app.conf.update(
     task_acks_late=True,

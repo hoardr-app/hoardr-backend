@@ -10,6 +10,7 @@ from app.modules.collection.models import (
     TagCategory,
     TagValue,
 )
+from app.modules.notifications.models import Device, Notification
 from app.modules.social.models import Comment, Post, PostReaction
 from app.modules.users.models import Follow, User
 from app.modules.wishlist.models import WishlistEntry
@@ -19,10 +20,12 @@ __all__ = [
     "CatalogItem",
     "Collection",
     "Comment",
+    "Device",
     "Follow",
     "Item",
     "ItemPhoto",
     "ItemTag",
+    "Notification",
     "Post",
     "PostReaction",
     "RefreshToken",

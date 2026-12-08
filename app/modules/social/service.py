@@ -10,7 +10,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,8 @@ from app.core.pagination import PageParams, apply_keyset, split_page
 from app.core.storage import Storage
 from app.modules.collection import schemas as collection_schemas
 from app.modules.collection.models import Collection, CollectionVisibility, Item, ItemPhoto
+from app.modules.notifications import service as notifications
+from app.modules.notifications.models import Notification, NotificationType
 from app.modules.social import schemas
 from app.modules.social.models import Comment, Post, PostReaction, ReactionType
 from app.modules.users import schemas as user_schemas
@@ -282,12 +284,43 @@ async def _reactions_out(session: AsyncSession, post: Post, viewer: User) -> sch
 
 async def set_reaction(
     session: AsyncSession, post: Post, viewer: User, rtype: ReactionType
-) -> schemas.PostReactions:
+) -> tuple[schemas.PostReactions, Notification | None]:
+    """Replaces any earlier reaction. The author is notified once per reactor: changing
+    your reaction updates that notification instead of sending another."""
+    had = await session.scalar(
+        select(PostReaction.user_id).where(
+            PostReaction.post_id == post.id, PostReaction.user_id == viewer.id
+        )
+    )
     stmt = pg_insert(PostReaction).values(post_id=post.id, user_id=viewer.id, type=rtype)
     await session.execute(
         stmt.on_conflict_do_update(index_elements=["post_id", "user_id"], set_={"type": rtype})
     )
-    return await _reactions_out(session, post, viewer)
+    notification = None
+    if had:
+        await session.execute(
+            update(Notification).where(*_reaction_notification(post, viewer)).values(reaction=rtype)
+        )
+    else:
+        notification = await notifications.notify(
+            session,
+            post.author_id,
+            viewer.id,
+            NotificationType.post_reaction,
+            post_id=post.id,
+            reaction=rtype,
+            preview=notifications.excerpt(post.text) if post.text else None,
+            link=f"hoardr://posts/{post.id}",
+        )
+    return await _reactions_out(session, post, viewer), notification
+
+
+def _reaction_notification(post: Post, viewer: User) -> list[ColumnElement[bool]]:
+    return [
+        Notification.type == NotificationType.post_reaction,
+        Notification.post_id == post.id,
+        Notification.actor_id == viewer.id,
+    ]
 
 
 async def remove_reaction(session: AsyncSession, post: Post, viewer: User) -> schemas.PostReactions:
@@ -296,6 +329,7 @@ async def remove_reaction(session: AsyncSession, post: Post, viewer: User) -> sc
             PostReaction.post_id == post.id, PostReaction.user_id == viewer.id
         )
     )
+    await notifications.withdraw(session, *_reaction_notification(post, viewer))
     return await _reactions_out(session, post, viewer)
 
 
@@ -349,16 +383,26 @@ async def create_comment(
     viewer: User,
     body: schemas.CreateCommentRequest,
     storage: Storage,
-) -> tuple[schemas.Comment, bool]:
+) -> tuple[schemas.Comment, bool, Notification | None]:
     replay = await find_replay(session, Comment, body.id, lambda c: c.author_id == viewer.id)
     if replay:
-        return (await _comments_out(session, [replay], viewer, storage))[0], False
+        return (await _comments_out(session, [replay], viewer, storage))[0], False, None
     comment = Comment(post_id=post.id, author_id=viewer.id, text=body.text)
     if body.id:
         comment.id = body.id
     session.add(comment)
     await session.flush()
-    return (await _comments_out(session, [comment], viewer, storage))[0], True
+    notification = await notifications.notify(
+        session,
+        post.author_id,
+        viewer.id,
+        NotificationType.post_comment,
+        post_id=post.id,
+        comment_id=comment.id,
+        preview=notifications.excerpt(body.text),
+        link=f"hoardr://posts/{post.id}",
+    )
+    return (await _comments_out(session, [comment], viewer, storage))[0], True, notification
 
 
 async def delete_comment(session: AsyncSession, raw_id: str, viewer: User) -> None:

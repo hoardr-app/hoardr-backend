@@ -10,7 +10,7 @@ from app.modules.collection.schemas import PhotoUploadTicket, PhotoUploadTicketR
 from app.modules.social import schemas
 from app.modules.social import service as svc
 from app.modules.users import service as users_svc
-from app.workers.dispatch import delete_objects_later, moderate_post_photo_later
+from app.workers.dispatch import delete_objects_later, moderate_post_photo_later, push_later
 
 router = APIRouter(tags=["social"])
 
@@ -103,8 +103,10 @@ async def set_reaction(
     postId: str, body: schemas.SetReactionRequest, user: CurrentUser, session: DbSession
 ) -> schemas.PostReactions:
     post = await svc.get_post(session, postId)
-    out = await svc.set_reaction(session, post, user, body.type)
+    out, notification = await svc.set_reaction(session, post, user, body.type)
     await session.commit()
+    if notification:
+        push_later(notification.id)
     return out
 
 
@@ -151,8 +153,10 @@ async def create_comment(
     storage: StorageDep,
 ) -> schemas.Comment:
     post = await svc.get_post(session, postId)
-    comment, created = await svc.create_comment(session, post, user, body, storage)
+    comment, created, notification = await svc.create_comment(session, post, user, body, storage)
     await session.commit()
+    if notification:
+        push_later(notification.id)
     _created(response, created)
     return comment
 

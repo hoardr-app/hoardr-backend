@@ -30,6 +30,12 @@ def moderate_post_photo_later(post_id: uuid.UUID) -> None:
     )
 
 
+def push_later(notification_id: uuid.UUID) -> None:
+    from app.workers.tasks.push import send_notification_push
+
+    send_notification_push.delay(str(notification_id))
+
+
 def delete_objects_later(keys: list[str]) -> None:
     if not keys:
         return

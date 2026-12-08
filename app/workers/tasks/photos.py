@@ -5,7 +5,7 @@ import boto3
 import structlog
 
 from app.core.config import get_settings
-from app.modules.users.models import ModerationStatus
+from app.modules.users.models import ModerationStatus, User
 from app.workers.celery_app import celery_app
 from app.workers.db import SyncSession
 
@@ -45,6 +45,25 @@ def moderate_photo(photo_id: str) -> str | None:
         session.commit()
         log.info("photo_moderated", photo_id=photo_id, status=photo.moderation_status)
         return photo.moderation_status.value
+
+
+@celery_app.task(
+    name="photos.moderate_avatar", autoretry_for=(Exception,), retry_backoff=True, max_retries=5
+)
+def moderate_avatar(user_id: str, key: str) -> str | None:
+    with SyncSession() as session:
+        user = session.get(User, uuid.UUID(user_id))
+        # Replaced or removed since this was queued, or already decided.
+        if (
+            user is None
+            or user.avatar_key != key
+            or user.avatar_moderation_status != ModerationStatus.pending
+        ):
+            return None
+        user.avatar_moderation_status = get_moderation_provider().check(key)
+        session.commit()
+        log.info("avatar_moderated", user_id=user_id, status=user.avatar_moderation_status)
+        return user.avatar_moderation_status.value
 
 
 @celery_app.task(name="storage.delete_objects", autoretry_for=(Exception,), retry_backoff=True)

@@ -1,7 +1,17 @@
+import uuid
 from enum import StrEnum
 
 from geoalchemy2 import Geography
-from sqlalchemy import Float, Index, String, Text, text
+from sqlalchemy import (
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, UUIDPk, pg_enum
@@ -32,3 +42,20 @@ class User(UUIDPk, CreatedAt, Base):
     location: Mapped[object | None] = mapped_column(
         Geography(geometry_type="POINT", srid=4326, spatial_index=True)
     )
+
+
+class Follow(UUIDPk, CreatedAt, Base):
+    """`follower_id` follows `followee_id`. The id exists only to give the
+    (created_at, id) keyset cursor a unique tiebreaker for the follower lists."""
+
+    __tablename__ = "follows"
+    __table_args__ = (
+        UniqueConstraint("follower_id", "followee_id"),
+        CheckConstraint("follower_id <> followee_id", name="no_self_follow"),
+        # "Followers of X, newest first" and "who X follows, newest first".
+        Index("ix_follows_followee_created", "followee_id", "created_at", "id"),
+        Index("ix_follows_follower_created", "follower_id", "created_at", "id"),
+    )
+
+    follower_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    followee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))

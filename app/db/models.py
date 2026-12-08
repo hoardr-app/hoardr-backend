@@ -10,12 +10,13 @@ from app.modules.collection.models import (
     TagCategory,
     TagValue,
 )
-from app.modules.users.models import User
+from app.modules.users.models import Follow, User
 
 __all__ = [
     "CatalogBarcode",
     "CatalogItem",
     "Collection",
+    "Follow",
     "Item",
     "ItemPhoto",
     "ItemTag",

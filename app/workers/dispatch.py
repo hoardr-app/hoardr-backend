@@ -14,6 +14,14 @@ def moderate_photo_later(photo_id: uuid.UUID) -> None:
     )
 
 
+def moderate_avatar_later(user_id: uuid.UUID, key: str) -> None:
+    from app.workers.tasks.photos import moderate_avatar
+
+    moderate_avatar.apply_async(
+        args=(str(user_id), key), countdown=get_settings().moderation_dev_delay_seconds
+    )
+
+
 def delete_objects_later(keys: list[str]) -> None:
     if not keys:
         return

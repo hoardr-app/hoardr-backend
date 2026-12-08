@@ -1,0 +1,109 @@
+# Demo stack: everything in containers, one HTTP port (8169) for your HTTPS proxy.
+#
+#   cp .env.demo.example .env.demo   # then fill it in
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
+#
+# Port 8169 serves the API, and also /hoardr-media/* (photo uploads/downloads) from S3.
+# Only 8169 is published; Postgres/Redis/S3 stay on the internal network.
+name: hoardr-demo
+
+x-app: &app
+  build: .
+  image: hoardr-backend:demo
+  restart: unless-stopped
+  environment:
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+asyncpg://hoardr:${POSTGRES_PASSWORD:?set in .env.demo}@postgres:5432/hoardr
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:?set in .env.demo}
+    GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+    APPLE_AUDIENCES: ${APPLE_AUDIENCES:-}
+    CATALOG_PROVIDERS: ${CATALOG_PROVIDERS:-upcitemdb}
+    IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+    IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+    S3_ENDPOINT_URL: http://s3:8333
+    S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set in .env.demo}
+    S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env.demo}
+    S3_BUCKET: hoardr-media
+    # Devices upload/download through the public URL; Caddy routes /hoardr-media/* to S3.
+    S3_PRESIGN_ENDPOINT_URL: ${PUBLIC_URL:?set in .env.demo}
+    S3_PUBLIC_BASE_URL: ${PUBLIC_URL}/hoardr-media
+  depends_on:
+    init: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: docker.io/postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hoardr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.demo}
+      POSTGRES_DB: hoardr
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hoardr"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: docker.io/library/redis:7.4-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  # S3 stand-in. The credentials file is generated from .env.demo at startup;
+  # anonymous reads stay on so photo URLs are plain public links.
+  s3:
+    image: docker.io/chrislusf/seaweedfs:3.80
+    restart: unless-stopped
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set in .env.demo}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env.demo}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat > /tmp/s3.json <<EOF
+        {"identities":[
+          {"name":"hoardr","credentials":[{"accessKey":"$${S3_ACCESS_KEY_ID}","secretKey":"$${S3_SECRET_ACCESS_KEY}"}],
+           "actions":["Admin","Read","Write","List","Tagging"]},
+          {"name":"anonymous","actions":["Read"]}]}
+        EOF
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+    volumes: [s3data:/data]
+
+  # One-shot: migrations, then the idempotent seed (media bucket + demo account/catalog).
+  # Retries because SeaweedFS takes a few seconds to accept requests.
+  init:
+    <<: *app
+    restart: on-failure:15
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      s3: { condition: service_started }
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.seed_dev"]
+
+  api:
+    <<: *app
+    command: ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "-w", "2", "--forwarded-allow-ips", "*"]
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO"]
+
+  beat:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=INFO", "--schedule", "/tmp/celerybeat-schedule"]
+
+  # The single published port. Plain HTTP; TLS is your proxy's job.
+  gateway:
+    image: docker.io/library/caddy:2-alpine
+    restart: unless-stopped
+    ports: ["8169:80"]
+    volumes: ["./dev/Caddyfile.demo:/etc/caddy/Caddyfile:ro,z"]
+    depends_on: [api, s3]
+
+volumes:
+  pgdata:
+  s3data:

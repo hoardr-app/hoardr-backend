@@ -1,0 +1,15 @@
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	# Pre-signed uploads and public photo reads. Host header is passed through
+	# unchanged (Caddy's default), which the S3 signature depends on.
+	handle /hoardr-media/* {
+		reverse_proxy s3:8333
+	}
+	handle {
+		reverse_proxy api:8000
+	}
+}

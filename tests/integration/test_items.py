@@ -4,12 +4,13 @@ from httpx import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.collection.models import Item, ItemPhoto
+from app.modules.collection.models import ItemPhoto
 from tests.conftest import (
     Account,
     Dispatched,
     FakeStorage,
     assert_error,
+    lock_item,
     make_collection,
     make_item,
 )
@@ -161,10 +162,7 @@ async def test_locked_item(
     c = await make_collection(client, alice)
     other = await make_collection(client, alice)
     item = await make_item(client, alice, c["id"], isOpenToTrade=True)
-    trade_id = uuid.uuid4()
-    await session.execute(
-        update(Item).where(Item.id == uuid.UUID(item["id"])).values(active_trade_id=trade_id)
-    )
+    trade_id = await lock_item(session, item["id"], alice, bob)
     for body in ({"isOpenToTrade": False}, {"collectionId": other["id"]}):
         assert_error(
             await client.patch(f"/items/{item['id']}", json=body, headers=alice.headers),

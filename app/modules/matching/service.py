@@ -17,15 +17,15 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import ColumnElement, Numeric, Select, and_, case, func, or_, select
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import Storage
-from app.modules.collection.models import Collection, CollectionVisibility, Item, ItemPhoto
+from app.modules.collection import service as collection_svc
+from app.modules.collection.models import Collection, CollectionVisibility, Item
 from app.modules.matching import schemas
+from app.modules.trades import reputation
 from app.modules.trades import schemas as trade_schemas
-from app.modules.users import schemas as user_schemas
-from app.modules.users.models import ModerationStatus, User
+from app.modules.users.models import User
 from app.modules.wishlist.models import WishlistEntry
 
 MATCH_THRESHOLD = 0.5
@@ -52,18 +52,7 @@ async def trade_items_out(
 ) -> list[trade_schemas.TradeItem]:
     if not items:
         return []
-    covers = {
-        item_id: key
-        for item_id, key in await session.execute(
-            select(ItemPhoto.item_id, ItemPhoto.s3_key)
-            .where(
-                ItemPhoto.item_id.in_([i.id for i in items]),
-                ItemPhoto.moderation_status == ModerationStatus.approved,
-            )
-            .order_by(ItemPhoto.item_id, ItemPhoto.created_at, ItemPhoto.id)
-            .ext(distinct_on(ItemPhoto.item_id))
-        )
-    }
+    covers = await collection_svc.approved_cover_keys(session, [i.id for i in items])
     return [
         trade_schemas.TradeItem(
             id=i.id,
@@ -193,24 +182,16 @@ async def suggested_matches(session: AsyncSession, viewer: User, storage: Storag
             for r in rows
         ]
 
-    out = []
-    for uid in user_ids:
-        u = users[uid]
-        out.append(
-            schemas.Match(
-                user=trade_schemas.TradePartner(
-                    id=u.id,
-                    display_name=u.display_name,
-                    avatar_url=user_schemas.avatar_url_for(u, viewer.id, storage),
-                    rating_average=None,  # trades module
-                    rating_count=0,
-                    completed_trade_count=0,
-                ),
-                they_have=matched(they.get(uid, [])),
-                you_have=matched(you.get(uid, [])),
-                is_mutual=bool(they.get(uid)) and bool(you.get(uid)),
-            )
+    partners = await reputation.partners_out(session, list(users.values()), viewer, storage)
+    out = [
+        schemas.Match(
+            user=partners[uid],
+            they_have=matched(they.get(uid, [])),
+            you_have=matched(you.get(uid, [])),
+            is_mutual=bool(they.get(uid)) and bool(you.get(uid)),
         )
+        for uid in user_ids
+    ]
     out.sort(
         key=lambda m: (
             not m.is_mutual,

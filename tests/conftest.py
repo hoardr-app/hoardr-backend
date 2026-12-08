@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.engine import make_url
 
 _base_url = make_url(
@@ -42,6 +43,8 @@ from app.modules.auth.models import OAuthProvider  # noqa: E402
 from app.modules.auth.oauth import VerifiedIdentity, get_id_token_verifier  # noqa: E402
 from app.modules.catalog.providers.base import ProviderResult  # noqa: E402
 from app.modules.catalog.router import get_providers  # noqa: E402
+from app.modules.collection.models import Item  # noqa: E402
+from app.modules.trades.models import Trade, TradeStatus  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -128,6 +131,7 @@ class Dispatched:
     pushed: list[uuid.UUID] = field(default_factory=list)
     post_photos: list[uuid.UUID] = field(default_factory=list)
     avatars: list[tuple[uuid.UUID, str]] = field(default_factory=list)
+    trade_proofs: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -148,12 +152,17 @@ def dispatched(monkeypatch: pytest.MonkeyPatch) -> Dispatched:
     monkeypatch.setattr(collection_router, "moderate_photo_later", d.moderated.append)
     monkeypatch.setattr(collection_router, "delete_objects_later", d.deleted.extend)
     import app.modules.social.router as social_router
+    import app.modules.trades.router as trades_router
     import app.modules.users.router as users_router
 
     monkeypatch.setattr(social_router, "moderate_post_photo_later", d.post_photos.append)
     monkeypatch.setattr(social_router, "delete_objects_later", d.deleted.extend)
     monkeypatch.setattr(social_router, "push_later", d.pushed.append)
     monkeypatch.setattr(users_router, "push_later", d.pushed.append)
+    monkeypatch.setattr(trades_router, "push_later", d.pushed.append)
+    monkeypatch.setattr(
+        trades_router, "moderate_trade_proof_later", lambda t, u: d.trade_proofs.append((t, u))
+    )
 
     monkeypatch.setattr(
         users_router, "moderate_avatar_later", lambda uid, key: d.avatars.append((uid, key))
@@ -229,6 +238,23 @@ async def make_item(
     r = await client.post(f"/collections/{collection_id}/items", json=body, headers=who.headers)
     assert r.status_code == 201, r.text
     return dict(r.json())
+
+
+async def lock_item(
+    session: AsyncSession, item_id: str, owner: "Account", partner: "Account"
+) -> uuid.UUID:
+    """Locks an item the way acceptance does (`active_trade_id`), via a real trade row."""
+    trade = Trade(
+        proposer_id=uuid.UUID(owner.id),
+        recipient_id=uuid.UUID(partner.id),
+        status=TradeStatus.accepted,
+    )
+    session.add(trade)
+    await session.flush()
+    await session.execute(
+        update(Item).where(Item.id == uuid.UUID(item_id)).values(active_trade_id=trade.id)
+    )
+    return trade.id
 
 
 def assert_error(r: Any, status: int, code: str) -> dict[str, Any]:

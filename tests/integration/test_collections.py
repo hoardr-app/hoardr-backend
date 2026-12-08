@@ -1,11 +1,16 @@
 import uuid
 
 from httpx import AsyncClient
-from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.collection.models import Item
-from tests.conftest import Account, Dispatched, assert_error, make_collection, make_item
+from tests.conftest import (
+    Account,
+    Dispatched,
+    assert_error,
+    lock_item,
+    make_collection,
+    make_item,
+)
 
 
 async def test_create_defaults_and_list(client: AsyncClient, alice: Account) -> None:
@@ -119,13 +124,11 @@ async def test_update_takes_items_off_trade(client: AsyncClient, alice: Account)
 
 
 async def test_locked_items_block_hiding_and_deleting(
-    client: AsyncClient, alice: Account, session: AsyncSession
+    client: AsyncClient, alice: Account, bob: Account, session: AsyncSession
 ) -> None:
     c = await make_collection(client, alice)
     item = await make_item(client, alice, c["id"], isOpenToTrade=True)
-    await session.execute(
-        update(Item).where(Item.id == uuid.UUID(item["id"])).values(active_trade_id=uuid.uuid4())
-    )
+    await lock_item(session, item["id"], alice, bob)
     assert_error(
         await client.patch(
             f"/collections/{c['id']}", json={"isTradeable": False}, headers=alice.headers

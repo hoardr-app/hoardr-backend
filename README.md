@@ -55,7 +55,8 @@ app/
   db/         declarative base, async session, model registry (for Alembic)
   modules/    one package per domain: router (thin) → service (rules) → schemas / models
     auth users collection catalog          ← implemented
-    social notifications wishlist matching trades trust_safety badges   ← stubs
+    social notifications wishlist matching trades   ← implemented
+    trust_safety badges                              ← stubs
   workers/    Celery app, tasks (photo moderation, S3 cleanup, catalog refresh), dispatch
 alembic/      migrations — every schema change ships as one (`make revision m="…"`)
 scripts/      seed_dev.py
@@ -75,7 +76,8 @@ tests/        unit/, integration/, contract/
 - **Pagination:** `{data, nextCursor}`, keyset cursors over `(created_at, id)`
   (`app/core/pagination.py`) — ready for the feed/notification endpoints.
 - **Locked items:** `items.active_trade_id` set ⇒ no delete/move/take-off-trade, and the
-  collection can't go private/untradeable/deleted (409 `item_in_trade`). Phase C sets it.
+  collection can't go private/untradeable/deleted (409 `item_in_trade`). Accepting a trade
+  sets it; cancelling or completing the trade clears it (completing also deletes the items).
 - **Slow work** (moderation, S3 deletes, push fan-out) goes through
   `app/workers/dispatch.py` after the transaction commits.
 

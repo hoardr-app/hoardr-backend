@@ -1,8 +1,7 @@
 """Profiles, follows, user search and avatars.
 
 Profiles are readable by any signed-in user. Fields owned by modules that aren't
-built yet are neutral until those land: rating and completed
-trade counts (trades), `is_blocked` (trust_safety). Blocking also adds the 404
+built yet are neutral until those land: `is_blocked` (trust_safety). Blocking also adds the 404
 rule from the contract (a user who blocked you is invisible to you) in `get_user`.
 """
 
@@ -22,6 +21,7 @@ from app.modules.collection.models import Collection, CollectionVisibility
 from app.modules.notifications import service as notifications
 from app.modules.notifications.models import Notification, NotificationType
 from app.modules.social.models import Post
+from app.modules.trades import reputation
 from app.modules.users import schemas
 from app.modules.users.models import Follow, ModerationStatus, User
 
@@ -65,6 +65,9 @@ async def profile_out(
     follower_count, following_count, post_count, is_following = (
         await session.execute(select(followers, following, posts, viewer_follows))
     ).one()
+    rating_average, rating_count, completed_trade_count = (
+        await reputation.reputation_of(session, [target.id])
+    )[target.id]
     return schemas.UserProfile(
         id=target.id,
         display_name=target.display_name,
@@ -76,9 +79,9 @@ async def profile_out(
         is_following=bool(is_following) and target.id != viewer.id,
         is_me=target.id == viewer.id,
         is_blocked=False,  # trust_safety module
-        rating_average=None,  # trades module
-        rating_count=0,
-        completed_trade_count=0,
+        rating_average=rating_average,
+        rating_count=rating_count,
+        completed_trade_count=completed_trade_count,
         created_at=target.created_at,
     )
 

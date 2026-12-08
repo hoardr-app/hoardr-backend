@@ -150,8 +150,10 @@ class Item(UUIDPk, CreatedAt, Base):
     estimated_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     is_open_to_trade: Mapped[bool] = mapped_column(Boolean, default=False)
     # Set while the item is part of an accepted, unfinished trade; such items are
-    # locked (409 item_in_trade). The FK to trades arrives with the trades table (Phase C).
-    active_trade_id: Mapped[uuid.UUID | None] = mapped_column()
+    # locked (409 item_in_trade).
+    active_trade_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("trades.id", ondelete="SET NULL"), index=True
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

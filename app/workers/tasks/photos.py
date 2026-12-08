@@ -13,6 +13,7 @@ from app.workers.db import SyncSession
 from app.db import models  # noqa: F401  # isort: skip
 from app.modules.collection.models import ItemPhoto  # isort: skip
 from app.modules.social.models import Post  # isort: skip
+from app.modules.trades.models import TradeConfirmation  # isort: skip
 
 log = structlog.get_logger(__name__)
 
@@ -86,6 +87,24 @@ def moderate_post_photo(post_id: str) -> str | None:
         session.commit()
         log.info("post_photo_moderated", post_id=post_id, status=post.photo_moderation_status)
         return post.photo_moderation_status.value
+
+
+@celery_app.task(
+    name="photos.moderate_trade_proof",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=5,
+)
+def moderate_trade_proof(trade_id: str, user_id: str) -> str | None:
+    """The partner only sees a proof photo once this approves it."""
+    with SyncSession() as session:
+        confirmation = session.get(TradeConfirmation, (uuid.UUID(trade_id), uuid.UUID(user_id)))
+        if confirmation is None or confirmation.moderation_status != ModerationStatus.pending:
+            return None
+        confirmation.moderation_status = get_moderation_provider().check(confirmation.photo_key)
+        session.commit()
+        log.info("trade_proof_moderated", trade_id=trade_id, status=confirmation.moderation_status)
+        return confirmation.moderation_status.value
 
 
 @celery_app.task(name="storage.delete_objects", autoretry_for=(Exception,), retry_backoff=True)

@@ -2,12 +2,10 @@ import uuid
 from typing import Any
 
 from httpx import AsyncClient
-from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.catalog.models import CatalogItem, CatalogSource
-from app.modules.collection.models import Item
-from tests.conftest import Account, assert_error, make_collection, make_item, signup
+from tests.conftest import Account, assert_error, lock_item, make_collection, make_item, signup
 
 
 async def want(client: AsyncClient, who: Account, **body: Any) -> dict[str, Any]:
@@ -139,9 +137,7 @@ async def test_tradeable_lists(
 ) -> None:
     a = await tradeable(client, alice, "Open one")
     b = await tradeable(client, alice, "Locked one")
-    await session.execute(
-        update(Item).where(Item.id == uuid.UUID(b["id"])).values(active_trade_id=uuid.uuid4())
-    )
+    await lock_item(session, b["id"], alice, bob)
     closed = await make_collection(client, alice, name="Closed")
     await make_item(client, alice, closed["id"], title="Not offered")
     private = await make_collection(client, alice, name="Priv", visibility="private")
@@ -232,9 +228,7 @@ async def test_suggested_matches_mutual_and_one_sided(
     assert m["user"]["id"] == alice.id and m["isMutual"] is True
 
     # locked items are not available → no longer match
-    await session.execute(
-        update(Item).where(Item.id == uuid.UUID(falcon["id"])).values(active_trade_id=uuid.uuid4())
-    )
+    await lock_item(session, falcon["id"], alice, bob)
     r = await client.get("/matches/suggested", headers=alice.headers)
     bob_entry = next(m for m in r.json()["data"] if m["user"]["id"] == bob.id)
     assert bob_entry["theyHave"] == [] and bob_entry["isMutual"] is False

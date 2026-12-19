@@ -24,6 +24,7 @@ from app.core.storage import Storage
 from app.modules.collection.models import Collection, CollectionVisibility, Item, ItemPhoto
 from app.modules.matching import schemas
 from app.modules.trades import schemas as trade_schemas
+from app.modules.trades.reputation import reputation_for
 from app.modules.users import schemas as user_schemas
 from app.modules.users.models import ModerationStatus, User
 from app.modules.wishlist.models import WishlistEntry
@@ -193,6 +194,7 @@ async def suggested_matches(session: AsyncSession, viewer: User, storage: Storag
             for r in rows
         ]
 
+    rep = await reputation_for(session, user_ids)
     out = []
     for uid in user_ids:
         u = users[uid]
@@ -202,9 +204,9 @@ async def suggested_matches(session: AsyncSession, viewer: User, storage: Storag
                     id=u.id,
                     display_name=u.display_name,
                     avatar_url=user_schemas.avatar_url_for(u, viewer.id, storage),
-                    rating_average=None,  # trades module
-                    rating_count=0,
-                    completed_trade_count=0,
+                    rating_average=rep[uid].rating_average,
+                    rating_count=rep[uid].rating_count,
+                    completed_trade_count=rep[uid].completed_trade_count,
                 ),
                 they_have=matched(they.get(uid, [])),
                 you_have=matched(you.get(uid, [])),

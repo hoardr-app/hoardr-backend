@@ -11,7 +11,12 @@ celery_app = Celery(
     "hoardr",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks.photos", "app.workers.tasks.catalog", "app.workers.tasks.push"],
+    include=[
+        "app.workers.tasks.photos",
+        "app.workers.tasks.catalog",
+        "app.workers.tasks.push",
+        "app.workers.tasks.trades",
+    ],
 )
 celery_app.conf.update(
     task_acks_late=True,
@@ -25,6 +30,10 @@ celery_app.conf.update(
             "task": "catalog.refresh_stale_items",
             "schedule": crontab(hour=3, minute=0),
         },
-        # Phase C: expire stale trade offers; v2: trade-chain detection (§6.3).
+        "expire-stale-trade-offers": {
+            "task": "trades.expire_stale",
+            "schedule": crontab(minute=7),
+        },
+        # v2: trade-chain detection (§6.3).
     },
 )

@@ -19,12 +19,17 @@ from ruamel.yaml import YAML
 
 from app.main import app
 
-CONTRACT = Path(
-    os.environ.get(
-        "HOARDR_CONTRACT_PATH",
-        Path(__file__).resolve().parents[3] / "hoardr" / "mock-server" / "openapi.yaml",
-    )
+# The app's checkout is called Hoardr or hoardr, depending on who cloned it (Linux cares).
+_SIBLINGS = Path(__file__).resolve().parents[3]
+_DEFAULT = next(
+    (
+        p
+        for name in ("Hoardr", "hoardr")
+        if (p := _SIBLINGS / name / "mock-server" / "openapi.yaml").exists()
+    ),
+    _SIBLINGS / "hoardr" / "mock-server" / "openapi.yaml",
 )
+CONTRACT = Path(os.environ.get("HOARDR_CONTRACT_PATH", _DEFAULT))
 pytestmark = pytest.mark.skipif(not CONTRACT.exists(), reason=f"no contract at {CONTRACT}")
 
 METHODS = {"get", "post", "put", "patch", "delete"}

@@ -30,6 +30,14 @@ def moderate_post_photo_later(post_id: uuid.UUID) -> None:
     )
 
 
+def moderate_trade_proof_later(trade_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    from app.workers.tasks.photos import moderate_trade_proof
+
+    moderate_trade_proof.apply_async(
+        args=(str(trade_id), str(user_id)), countdown=get_settings().moderation_dev_delay_seconds
+    )
+
+
 def push_later(notification_id: uuid.UUID) -> None:
     from app.workers.tasks.push import send_notification_push
 

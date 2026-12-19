@@ -128,6 +128,7 @@ class Dispatched:
     pushed: list[uuid.UUID] = field(default_factory=list)
     post_photos: list[uuid.UUID] = field(default_factory=list)
     avatars: list[tuple[uuid.UUID, str]] = field(default_factory=list)
+    trade_proofs: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -155,6 +156,12 @@ def dispatched(monkeypatch: pytest.MonkeyPatch) -> Dispatched:
     monkeypatch.setattr(social_router, "push_later", d.pushed.append)
     monkeypatch.setattr(users_router, "push_later", d.pushed.append)
 
+    import app.modules.trades.router as trades_router
+
+    monkeypatch.setattr(trades_router, "push_later", d.pushed.append)
+    monkeypatch.setattr(
+        trades_router, "moderate_trade_proof_later", lambda t, u: d.trade_proofs.append((t, u))
+    )
     monkeypatch.setattr(
         users_router, "moderate_avatar_later", lambda uid, key: d.avatars.append((uid, key))
     )
@@ -229,6 +236,29 @@ async def make_item(
     r = await client.post(f"/collections/{collection_id}/items", json=body, headers=who.headers)
     assert r.status_code == 201, r.text
     return dict(r.json())
+
+
+async def lock_item(session: AsyncSession, item_id: str, owner_id: str) -> uuid.UUID:
+    """Locks an item the way an accepted trade does, without the API: a bare accepted trade
+    between the owner and a throwaway user. (It has no versions, so don't fetch it.)"""
+    from sqlalchemy import update
+
+    from app.modules.collection.models import Item
+    from app.modules.trades.models import Trade, TradeStatus
+    from app.modules.users.models import User
+
+    other = User(email=f"{uuid.uuid4().hex}@lock.test", display_name="Locker")
+    session.add(other)
+    await session.flush()
+    trade = Trade(
+        proposer_id=uuid.UUID(owner_id), recipient_id=other.id, status=TradeStatus.accepted
+    )
+    session.add(trade)
+    await session.flush()
+    await session.execute(
+        update(Item).where(Item.id == uuid.UUID(item_id)).values(active_trade_id=trade.id)
+    )
+    return trade.id
 
 
 def assert_error(r: Any, status: int, code: str) -> dict[str, Any]:

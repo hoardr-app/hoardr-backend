@@ -48,7 +48,9 @@ class Notification(UUIDPk, CreatedAt, Base):
     comment_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("comments.id", ondelete="CASCADE"), index=True
     )
-    trade_id: Mapped[uuid.UUID | None] = mapped_column()  # FK arrives with the trades table
+    trade_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("trades.id", ondelete="CASCADE"), index=True
+    )
     reaction: Mapped[ReactionType | None] = mapped_column(pg_enum(ReactionType, "reaction_type"))
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     preview: Mapped[str | None] = mapped_column(Text)

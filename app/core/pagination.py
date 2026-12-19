@@ -7,7 +7,7 @@ cursors don't. The cursor is opaque to clients: base64url of JSON.
 import base64
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Protocol
@@ -85,9 +85,14 @@ def apply_keyset[S: Select[Any]](
     return stmt.order_by(*order).limit(params.limit + 1)
 
 
-def split_page[R: _Keyed](rows: Sequence[R], params: PageParams) -> tuple[list[R], str | None]:
+def split_page[R: _Keyed](
+    rows: Sequence[R],
+    params: PageParams,
+    at: Callable[[R], datetime] | None = None,
+) -> tuple[list[R], str | None]:
+    """`at` reads the timestamp the page was ordered by, when that isn't `created_at`."""
     page = list(rows[: params.limit])
     if len(rows) > params.limit:
         last = page[-1]
-        return page, encode_cursor(last.created_at, last.id)
+        return page, encode_cursor(at(last) if at else last.created_at, last.id)
     return page, None

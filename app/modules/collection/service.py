@@ -35,6 +35,24 @@ from app.modules.users.models import ModerationStatus, User
 # ---- shared helpers ----
 
 
+async def approved_cover_keys(
+    session: AsyncSession, item_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Each item's first approved photo (what trade snapshots and lists show)."""
+    if not item_ids:
+        return {}
+    rows = await session.execute(
+        select(ItemPhoto.item_id, ItemPhoto.s3_key)
+        .where(
+            ItemPhoto.item_id.in_(item_ids),
+            ItemPhoto.moderation_status == ModerationStatus.approved,
+        )
+        .order_by(ItemPhoto.item_id, ItemPhoto.created_at, ItemPhoto.id)
+        .ext(distinct_on(ItemPhoto.item_id))
+    )
+    return {item_id: key for item_id, key in rows}
+
+
 def _reject_nulls(body: ApiModel, fields: Sequence[str]) -> None:
     """Partial updates use None for "absent"; an explicit null on a non-nullable field is a 400."""
     bad = {

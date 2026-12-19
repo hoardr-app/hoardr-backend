@@ -750,6 +750,48 @@ async def test_history_pages_newest_first(
     assert (p["completedTradeCount"], p["ratingAverage"]) == (3, None)
 
 
+async def test_trade_list_pages_most_recently_updated_first(
+    client: AsyncClient, alice: Account, bob: Account
+) -> None:
+    made = [await propose(client, await world_of(client, alice, bob)) for _ in range(3)]
+    got: list[str] = []
+    cursor = None
+    for _ in range(5):
+        params: dict[str, Any] = {
+            "box": "waiting",
+            "limit": 2,
+            **({"cursor": cursor} if cursor else {}),
+        }
+        page = (await client.get("/trades", params=params, headers=alice.headers)).json()
+        got += [t["id"] for t in page["data"]]
+        cursor = page["nextCursor"]
+        if not cursor:
+            break
+    assert got == [t["id"] for t in reversed(made)]
+
+
+async def test_rating_average_spans_raters_and_is_on_partners(
+    client: AsyncClient, alice: Account, bob: Account, storage: FakeStorage
+) -> None:
+    carol = await signup(client)
+    for rater, score in ((alice, 5), (carol, 4)):
+        w = World(
+            rater,
+            bob,
+            await tradeable(client, rater, f"From {score}"),
+            await tradeable(client, bob, f"To {score}"),
+        )
+        done = await completed(client, storage, w)
+        r = await client.post(
+            f"/trades/{done['id']}/rating", json={"score": score}, headers=rater.headers
+        )
+        assert r.status_code == 201, r.text
+    p = (await client.get(f"/users/{bob.id}", headers=alice.headers)).json()
+    assert (p["ratingAverage"], p["ratingCount"], p["completedTradeCount"]) == (4.5, 2, 2)
+    fresh = await propose(client, await world_of(client, alice, bob))
+    assert fresh["partner"]["ratingAverage"] == 4.5 and fresh["partner"]["ratingCount"] == 2
+
+
 # ---- expiry ----
 
 

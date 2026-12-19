@@ -17,16 +17,16 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import ColumnElement, Numeric, Select, and_, case, func, or_, select
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import Storage
-from app.modules.collection.models import Collection, CollectionVisibility, Item, ItemPhoto
+from app.modules.collection import service as collection_svc
+from app.modules.collection.models import Collection, CollectionVisibility, Item
 from app.modules.matching import schemas
 from app.modules.trades import schemas as trade_schemas
 from app.modules.trades.reputation import reputation_for
 from app.modules.users import schemas as user_schemas
-from app.modules.users.models import ModerationStatus, User
+from app.modules.users.models import User
 from app.modules.wishlist.models import WishlistEntry
 
 MATCH_THRESHOLD = 0.5
@@ -53,18 +53,7 @@ async def trade_items_out(
 ) -> list[trade_schemas.TradeItem]:
     if not items:
         return []
-    covers = {
-        item_id: key
-        for item_id, key in await session.execute(
-            select(ItemPhoto.item_id, ItemPhoto.s3_key)
-            .where(
-                ItemPhoto.item_id.in_([i.id for i in items]),
-                ItemPhoto.moderation_status == ModerationStatus.approved,
-            )
-            .order_by(ItemPhoto.item_id, ItemPhoto.created_at, ItemPhoto.id)
-            .ext(distinct_on(ItemPhoto.item_id))
-        )
-    }
+    covers = await collection_svc.approved_cover_keys(session, [i.id for i in items])
     return [
         trade_schemas.TradeItem(
             id=i.id,
